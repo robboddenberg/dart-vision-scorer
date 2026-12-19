@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>dart-vision-scorer</title>
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <circle cx="12" cy="12" r="5" />
+        <circle cx="12" cy="12" r="1.5" />
+      </svg>
+      <span class="brand-title">dart-vision-scorer</span>
+      <span class="status-pill" id="capture-status-pill" data-testid="capture-status">Bereit</span>
+    </div>
+
+    <div class="topbar-actions">
+      <button type="button" class="btn btn-ghost" id="btn-audio-toggle" data-testid="btn-audio-toggle" aria-pressed="true" title="Sprachausgabe umschalten">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+        </svg>
+        <span id="audio-label">Audio an</span>
+      </button>
+
+      <button type="button" class="btn btn-ghost" id="btn-lang-toggle" data-testid="btn-lang-toggle" title="Ansagesprache wechseln">
+        <span id="lang-label">DE</span>
+      </button>
+
+      <button type="button" class="btn btn-ghost" id="btn-theme-toggle" data-testid="btn-theme-toggle" title="Tag/Nacht-Modus">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2" />
+          <path d="M12 20v2" />
+          <path d="m4.93 4.93 1.41 1.41" />
+          <path d="m17.66 17.66 1.41 1.41" />
+          <path d="M2 12h2" />
+          <path d="M20 12h2" />
+          <path d="m6.34 17.66-1.41 1.41" />
+          <path d="m19.07 4.93-1.41 1.41" />
+        </svg>
+        <span id="theme-label">Nacht</span>
+      </button>
+
+      <button type="button" class="btn btn-secondary" id="btn-open-calibration" data-testid="btn-open-calibration">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+          <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+          <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+          <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+        <span>Kalibrieren</span>
+      </button>
+
+      <button type="button" class="btn btn-primary" id="btn-open-setup" data-testid="btn-open-setup">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 5v14" />
+          <path d="M5 12h14" />
+        </svg>
+        <span>Neues Match</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="panel scoreboard-panel" aria-label="Spielstand">
+      <div class="match-meta-row">
+        <span class="meta-badge" id="match-mode-badge" data-testid="match-mode-badge">501 Double-Out</span>
+        <span class="meta-badge" id="match-legs-badge" data-testid="match-legs-badge">First to 3 Legs</span>
+        <span class="meta-feedback" id="match-feedback" aria-live="polite" data-testid="match-feedback"></span>
+      </div>
+
+      <div class="players-grid" id="players-grid" data-testid="players-grid"></div>
+
+      <div class="active-focus-block">
+        <div class="focus-header">
+          <span class="focus-player-name" id="active-player-name" data-testid="active-player-name">Spieler 1</span>
+          <span class="focus-leg-label" id="active-leg-label">Leg 1</span>
+        </div>
+
+        <div class="hero-remaining" id="hero-remaining" data-testid="hero-remaining">501</div>
+
+        <div class="checkout-row" id="checkout-row" data-testid="checkout-row"></div>
+
+        <div class="turn-slots" id="turn-slots" data-testid="turn-slots" aria-label="Aktuelle Aufnahme"></div>
+      </div>
+
+      <div class="quick-actions">
+        <button type="button" class="btn btn-secondary" id="btn-undo" data-testid="btn-undo">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 7v6h6" />
+            <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+          </svg>
+          <span>Undo (Z)</span>
+        </button>
+
+        <button type="button" class="btn btn-secondary" id="btn-miss" data-testid="btn-miss">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="m15 9-6 6" />
+            <path d="m9 9 6 6" />
+          </svg>
+          <span>Miss (M)</span>
+        </button>
+
+        <button type="button" class="btn btn-secondary" id="btn-next-turn" data-testid="btn-next-turn">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 12h14" />
+            <path d="m12 5 7 7-7 7" />
+          </svg>
+          <span>Nächster (Space)</span>
+        </button>
+
+        <button type="button" class="btn btn-ghost" id="btn-recalibrate-ref" data-testid="btn-recalibrate-ref">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+            <path d="M21 3v5h-5" />
+          </svg>
+          <span>Referenz neu</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="panel control-panel" aria-label="Board-Overlay und manuelle Eingabe">
+      <div class="board-stage">
+        <div class="stage-header">
+          <span class="stage-title">Live-Board-Overlay (600x600)</span>
+          <span class="calibration-badge" id="calibration-badge" data-testid="calibration-badge">Unkalibriert</span>
+        </div>
+        <svg id="board-svg" viewBox="0 0 600 600" class="board-svg" role="img" aria-label="Normierte Steeldart-Scheibe">
+          <rect width="600" height="600" fill="#0B0D11" rx="12" />
+          <g id="board-rings"></g>
+          <g id="board-hit-markers"></g>
+        </svg>
+      </div>
+
+      <div class="manual-pad" data-testid="manual-pad">
+        <div class="pad-header">
+          <span class="stage-title" id="pad-mode-title">Manuelle Eingabe</span>
+          <div class="multiplier-switch" role="group" aria-label="Multiplikator">
+            <button type="button" class="mult-btn active" data-mult="1" data-testid="mult-1">Single</button>
+            <button type="button" class="mult-btn" data-mult="2" data-testid="mult-2">Double</button>
+            <button type="button" class="mult-btn" data-mult="3" data-testid="mult-3">Triple</button>
+          </div>
+        </div>
+
+        <div class="segment-grid" id="segment-grid" data-testid="segment-grid"></div>
+
+        <div class="special-grid">
+          <button type="button" class="seg-btn" data-special="25" data-testid="btn-outer-bull">Outer Bull (25)</button>
+          <button type="button" class="seg-btn seg-bull" data-special="50" data-testid="btn-bullseye">Bullseye (50)</button>
+          <button type="button" class="seg-btn seg-miss" data-special="0" data-testid="btn-pad-miss">Miss (0)</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="setup-dialog" class="modal" aria-labelledby="setup-title">
+    <form method="dialog" id="setup-form" class="modal-card">
+      <div class="modal-header">
+        <h2 id="setup-title">Neues Turnier-Match</h2>
+        <button type="button" class="btn btn-ghost btn-icon" id="btn-close-setup" aria-label="Schließen">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="form-row">
+        <label for="setup-mode">Spielmodus</label>
+        <div class="segmented" id="setup-mode-group">
+          <button type="button" class="seg-opt active" data-mode="501">501 Double-Out</button>
+          <button type="button" class="seg-opt" data-mode="301">301 Double-Out</button>
+        </div>
+      </div>
+
+      <div class="form-row">
+        <label for="setup-legs-target">Legs</label>
+        <div class="legs-controls">
+          <select id="setup-leg-format" class="input-field">
+            <option value="first_to">First to</option>
+            <option value="best_of">Best of</option>
+          </select>
+          <input id="setup-legs-target" type="number" min="1" max="35" value="3" class="input-field" />
+        </div>
+      </div>
+
+      <div class="form-row">
+        <label for="setup-player-count">Spieler (1 bis 4)</label>
+        <select id="setup-player-count" class="input-field">
+          <option value="1">1 Spieler</option>
+          <option value="2" selected>2 Spieler</option>
+          <option value="3">3 Spieler</option>
+          <option value="4">4 Spieler</option>
+        </select>
+      </div>
+
+      <div class="player-names-grid" id="setup-player-names"></div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" id="btn-cancel-setup">Abbrechen</button>
+        <button type="submit" class="btn btn-primary" data-testid="btn-start-match">Match starten</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="calibration-dialog" class="modal" aria-labelledby="calibration-title">
+    <form method="dialog" id="calibration-form" class="modal-card">
+      <div class="modal-header">
+        <h2 id="calibration-title">4-Punkt-Kalibrierung (Äußerer Double-Ring)</h2>
+        <button type="button" class="btn btn-ghost btn-icon" id="btn-close-calibration" aria-label="Schließen">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <p class="modal-hint">Klicke oder gib die 4 Drahtkreuzungen am äußeren Double-Ring in dieser Reihenfolge an: 20/1, 6/10, 3/19, 11/14.</p>
+
+      <div class="cal-points-grid" id="cal-points-grid"></div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btn-cal-defaults">Standardpunkte laden</button>
+        <button type="submit" class="btn btn-primary" data-testid="btn-save-calibration">Kalibrierung speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+services:
+  dart-vision-scorer:
+    build: .
+    container_name: dart-vision-scorer
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8000"
+      ALLOW_LAN: "true"
+      CAMERA_SOURCE: "${CAMERA_SOURCE:-0}"
+      MAX_UPLOAD_BYTES: "${MAX_UPLOAD_BYTES:-5242880}"
+      DATA_DIR: "/app/data"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

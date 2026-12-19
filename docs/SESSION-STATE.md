@@ -2,36 +2,38 @@
 titel: Session-State & Handoff
 projekt: dart-vision-scorer
 stand: 2026-12-19
-phase: Phase 1 abgeschlossen (DART-PHASE-1-CORE akzeptiert)
+phase: Phase 3 abgeschlossen (MVP v0.1.0 verifiziert und auf GitHub veröffentlicht)
 ---
 
 # docs/SESSION-STATE.md: Aktueller Stand & Handoff
 
 ## 1. Status-Überblick
 
-- **Aktuelle Phase:** Phase 1 (`DART-PHASE-1-CORE`) vollständig umgesetzt und deterministisch abgenommen.
-- **Lokale Toolchain:** Python 3.12.10, `.venv`, Git 2.56.1 und GitHub CLI (`gh`) 2.108.0 sind eingerichtet; lokales Git-Repo auf Branch `main` initialisiert.
-- **Abnahme-Beleg:** `verify_receipt.py` lieferte `[accepted] DART-PHASE-1-CORE` (`protected_integrity.ok = true`, `31 passed`, `ruff` & `mypy --strict` ohne Fehler).
+- **Aktuelle Phase:** Phase 3 (`DART-PHASE-3-RELEASE`) vollständig abgeschlossen.
+- **Unabhängiges Verifier-Gate (`Gemini Carbon High`):** `[accepted]` (`0` Blocker; alle optionalen Hinweise aus dem Audit direkt eingearbeitet).
+- **Deterministische Abnahme:**
+  - `verify_receipt.py verify`: `[accepted] DART-PHASE-3-RELEASE` (`protected_integrity.ok = true`)
+  - `pytest -v`: `40 passed` (`0` Fehler, `0` Skips)
+  - `ruff check backend`: `All checks passed!`
+  - `mypy --strict backend tests`: `Success: no issues found in 28 source files`
+  - **Visueller Browser-Check (`127.0.0.1:8000`):** Obsidian Dark Anti-Slop-UI (`#0B0D11` / `#12151C`, `0` Console-Errors, `T20` -> `441` + `Undo` -> `501`) live bestätigt.
 
-## 2. Abgeschlossene Module (Phase 1)
+## 2. Veröffentlichter MVP-Stand (`robboddenberg/dart-vision-scorer`)
 
-- `backend/models.py` (Pydantic v2 ohne Ellipsis-Defaults)
-- `backend/config.py` (`AppSettings`, striktes `127.0.0.1`-Default-Binding)
-- `backend/calibration/geometry.py` & `backend/calibration/homography.py` (WDF-Radien, Polar-Mapping, 4-Punkt-Homography, ROI-Maske)
-- `backend/capture/state_machine.py` & `backend/capture/reference_manager.py` (State Machine, Bounce-Out-/Hand-Filter, Dual-Referenz-Manager)
-- `backend/scoring/checkouts.json`, `backend/scoring/checkouts.py` & `backend/scoring/engine.py` (501/301 Double-Out, Legs, Replay-Undo/`PATCH`, 3-Dart-Average, 169 dart-sensitive Checkout-Einträge)
-- `backend/storage.py` (`AtomicJsonStore` mit Prozess-Lock, `fsync`, `.bak.1..5`, `RevisionConflictError` -> HTTP 409)
-- Geschützte Seam-Tests: `tests/test_calibration.py`, `tests/test_scoring.py`, `tests/test_state_machine.py`, `tests/test_storage.py` (`31 passed`)
+- **Kernmodule:** `backend/calibration/`, `backend/capture/`, `backend/detection/`, `backend/scoring/`, `backend/storage.py`, `backend/api/`
+- **Frontend:** `frontend/index.html`, `frontend/style.css`, `frontend/app.js`, `frontend/icon.svg`
+- **Release & CI:** `LICENSE` (MIT), `README.md`, `start.ps1`, `Dockerfile`, `docker-compose.yml`, `.github/workflows/ci.yml`
+- **Tests (`40 passed`):** `tests/test_calibration.py`, `tests/test_scoring.py`, `tests/test_state_machine.py`, `tests/test_storage.py`, `tests/test_detection.py`, `tests/test_api.py`
 
-## 3. Modell-Splitting-Hinweis (inkl. Gemini Helium)
+## 3. Modell-Splitting-Dokumentation (inkl. Gemini Helium)
 
 - **Planung / Architektur (`planner`):** `Gemini 4 Neon (High)`
-- **Umsetzung / Worker (`Phase 1 & 2`):** `Gemini 4 Hydrogen` (oder neu `Gemini Helium` fuer schnelle Teilaufgaben, Routine-Edits und `SESSION-STATE.md`-Pflege)
-- **Unabhaengige Abnahme (`verifier`):** `Gemini 4 Carbon`
+- **Umsetzung / Worker (`Phase 1 & 2`):** `Gemini 4 Hydrogen` (oder `Gemini Helium` für schnelle Teilaufgaben und Doku-Pflege)
+- **Unabhängige Abnahme (`verifier`):** `Gemini 4 Carbon (High)`
 
-## 4. Nächster Schritt (Phase 2: `DART-PHASE-2-VISION-API-UI`)
+## 4. Nächster Schritt (Realtest vor dem Board)
 
-1. Neuen `task.json`-Vertrag für Phase 2 erstellen (`tests/test_detection.py`, `tests/test_api.py`, `docs/CONSTRAINTS.md` geschützt).
-2. `backend/detection/` (`BaseDartDetector`, `DiffDartDetector` mit `cv2.absdiff` + Kontur-Hauptachse), `backend/capture/stream.py` (`FrameSource` / OpenCV-Stream) und `backend/api/` (FastAPI, `Annotated` Dependencies, ASGI-`max_body_size`, WebSocket `/ws/live`) implementieren.
-3. Obsidian Anti-Slop-Frontend (`frontend/`: `index.html`, `style.css`, `app.js`, `icon.svg`) inkl. Match-Setup, Live-Overlay, 4-Punkt-Kalibrierung, Ein-Klick-Korrektur, manueller Eingabe-Matrix und `window.speechSynthesis`-Audio-Caller umsetzen und per `chrome-devtools`-Plugin visuell prüfen.
-4. Phase 3: Unabhängiges `verifier`-Gate (`Gemini 4 Carbon`), `Dockerfile`, `docker-compose.yml`, `start.ps1`, CI-Workflow, `LICENSE` (MIT) und einmaliger GitHub-Push nach `robboddenberg/dart-vision-scorer` inkl. sauberer Zweit-PC-Abmeldung (`gh auth logout`).
+1. Kamera (USB-Webcam oder iPhone 12 via Camo/DroidCam) starr leicht frontal vor dem Winmau Blade 5 montieren und über `.\start.ps1` starten.
+2. Im Browser (`http://127.0.0.1:8000`) die 4 Drahtkreuzungen (`20/1`, `6/10`, `3/19`, `11/14`) kalibrieren.
+3. Golden Set (10 bis 20 echte Würfe inkl. Double, Triple, dicht gepacktem Dart, Bounce-Out und Hand beim Ziehen) lokal testen und Schwellenwerte (`MIN_DART_AREA_PX`, `HAND_AREA_THRESHOLD_PX`, `SETTLING_MS`) in `.env` feinjustieren.
+4. Optional nach stabilem Realtest: Public Repo mit Google Stitch Loop koppeln oder Features vom Parkplatz (`docs/FEATURE-INVENTAR.md`) freischalten.
