@@ -50,7 +50,16 @@ Dieses Dokument trennt verbindlich zwischen dem freigegebenen **MVP (Rev. 4.1)**
 | :--- | :--- | :--- |
 | **Phase 1 (`DART-PHASE-1-CORE`)** | `backend/models.py`, `backend/config.py`, `backend/calibration/`, `backend/capture/state_machine.py`, `backend/capture/reference_manager.py`, `backend/scoring/`, `backend/storage.py` | `verify_receipt.py` mit `tests/test_calibration.py`, `test_scoring.py`, `test_state_machine.py`, `test_storage.py` |
 | **Phase 2 (`DART-PHASE-2-VISION-API-UI`)** | `backend/detection/`, `backend/capture/stream.py`, `backend/api/`, `frontend/` | Synthetische Diff-Frame-Tests, FastAPI/WebSocket-E2E-Tests (`tests/test_detection.py`, `tests/test_api.py`), visueller Browser-Check (`chrome-devtools`) |
-| **Phase 3 (`DART-PHASE-3-RELEASE`)** | Unabhängiges `verifier`-Gate, Security-Audit, `Dockerfile`, `docker-compose.yml`, `start.ps1`, `.github/workflows/ci.yml`, `LICENSE` (MIT), finale `README.md` | `[accepted]` durch getrenntes Verifier-Modell + Golden-Set-Checkliste |
+| **Phase 3 (`DART-PHASE-3-RELEASE`)** | Unabhängiges `verifier`-Gate, Security-Audit, `Dockerfile`, `docker-compose.yml`, `start.ps1`, `.github/workflows/ci.yml`, `LICENSE` (MIT), finale `README.md` | `[accepted]` durch getrenntes Verifier-Modell + Public Push |
+| **Phase 4 (`DART-PHASE-4-MOBILE-VISION-PWA`)** | Dual-Mode Standalone iPhone/Android PWA für GitHub Pages (ohne Laptop): `frontend/vision-engine.js` (Rückkamera, 4-Punkt-Tap + Zoom-Lupe, JS-Homography + Warp-LUT, ROI, Dual-Referenz, State Machine + `1200 ms` Touch-Debounce, PCA-Spitzen-Heuristik, WDF-Mapping), `frontend/scoring-engine.js` (1:1-Parität zu Python + `localStorage`), `frontend/checkouts.json`, `frontend/manifest.json`, `frontend/sw.js`, Mobile-Oche-Ansicht, relative `./`-Pfade in `backend/api/app.py` & `frontend/`, `.github/workflows/pages.yml` | `tests/test_pwa_parity.py` + volle `pytest`-Suite (`0` Regressionen) + mobiler Browser-Check (Viewport `390x844`, Standalone-Modus + Kalibrier-UI) |
+
+### Öffentliche Test-Seams für Phase 4 (`frontend/`)
+
+| Datei | Verbindliche öffentliche Seams / Exports (`window.DartVision` / `window.DartScoring`) |
+| :--- | :--- |
+| `frontend/vision-engine.js` | `WDF_RADII_MM`, `SEGMENT_ORDER`, `pixelToPolar(x, y)`, `pointToScore(x, y, source)`, `computeHomography(srcPts, dstPts)`, `buildWarpLut(...)`, `BrowserCaptureStateMachine` (inkl. `suppressTouch(nowMs, durationMs = 1200)`), `detectDartTipFromMask(...)` |
+| `frontend/scoring-engine.js` | `CheckoutGuide` (`suggest(remaining, dartsLeft)`), `BrowserScoringEngine` (`recordDart`, `patchDart`, `undoLastDart`, `nextTurn`, `getState`, `toArchive`, `fromArchive`) |
+| `frontend/app.js` | Automatische Backend-Erkennung (`./api/health`, `1200 ms` Timeout) mit Fallback auf Standalone-Modus, iOS-Safari `playsinline muted autoplay` + Wake Lock + Audio-Unlock, Mobile-Tabs (`Oche`, `Kamera`, `Eingabe`) |
 
 ## 4. Strikter Parkplatz (gesperrt bis nach stabilem MVP)
 

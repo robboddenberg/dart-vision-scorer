@@ -1,8 +1,9 @@
-"""FastAPI-App-Factory mit ASGI-max_body_size, StaticFiles und 127.0.0.1-Default."""
+"""FastAPI-App-Factory mit ASGI-max_body_size, Root-PWA-Serving und 127.0.0.1-Default."""
 
 from __future__ import annotations
 
 import json
+import mimetypes
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,9 @@ from fastapi.staticfiles import StaticFiles
 from backend.api.routes import router
 from backend.api.state import AppRuntime
 from backend.config import AppSettings, get_settings
+
+# Windows-Registry-Schutz: .js immer als application/javascript ausliefern
+mimetypes.add_type("application/javascript", ".js")
 
 ReceiveFn = Callable[[], Awaitable[dict[str, Any]]]
 SendFn = Callable[[dict[str, Any]], Awaitable[None]]
@@ -31,8 +35,8 @@ class MaxBodySizeMiddleware:
     async def __call__(
         self,
         scope: dict[str, Any],
-        receive: Callable[[], Awaitable[dict[str, Any]]],
-        send: Callable[[dict[str, Any]], Awaitable[None]],
+        receive: ReceiveFn,
+        send: SendFn,
     ) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
@@ -66,10 +70,7 @@ class MaxBodySizeMiddleware:
         except _PayloadTooLargeError:
             await self._send_413(send)
 
-    async def _send_413(
-        self,
-        send: Callable[[dict[str, Any]], Awaitable[None]],
-    ) -> None:
+    async def _send_413(self, send: SendFn) -> None:
         payload = json.dumps(
             {
                 "detail": f"Payload ueberschreitet max_body_size ({self.max_body_size} Bytes)."
@@ -100,8 +101,8 @@ def create_app(
     cfg = settings if settings is not None else get_settings()
     app = FastAPI(
         title="dart-vision-scorer",
-        version="0.1.0",
-        description="Lokale Steeldart-Vision-Web-App (501/301 Double-Out).",
+        version="0.2.0",
+        description="Steeldart-Vision-Web-App (501/301 Double-Out, Dual-Mode PWA).",
     )
     app.state.runtime = AppRuntime(cfg)
     app.include_router(router)
@@ -112,11 +113,20 @@ def create_app(
         else Path(__file__).resolve().parents[2] / "frontend"
     )
     if static_root.is_dir():
-        @app.get("/", include_in_schema=False)
-        async def serve_index() -> FileResponse:
-            return FileResponse(static_root / "index.html")
+        @app.get("/sw.js", include_in_schema=False)
+        async def serve_service_worker() -> FileResponse:
+            return FileResponse(
+                static_root / "sw.js",
+                media_type="application/javascript",
+                headers={"Cache-Control": "no-cache"},
+            )
 
         app.mount("/static", StaticFiles(directory=str(static_root)), name="static")
+        app.mount(
+            "/",
+            StaticFiles(directory=str(static_root), html=True),
+            name="frontend",
+        )
 
     app.add_middleware(MaxBodySizeMiddleware, max_body_size=cfg.max_upload_bytes)
     return app

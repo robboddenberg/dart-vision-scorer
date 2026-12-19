@@ -3,9 +3,11 @@
 > [!IMPORTANT]
 > **Prefix-Caching-Regel:** Diese Datei bleibt kompakt, stabil und frei von flüchtigen Status-Logs. Laufender Fortschritt gehört ausschließlich in [docs/SESSION-STATE.md](./docs/SESSION-STATE.md).
 
-## 1. Projektziel & Scope-Gate (MVP Rev. 4.1)
+## 1. Projektziel & Scope-Gate (MVP Rev. 4.1 + Phase 4 Dual-Mode PWA)
 
-Lokale Steeldart-Vision-Web-App (Public Repo `robboddenberg/dart-vision-scorer`) für automatische Punktezählung per Webcam/MJPEG-Stream inklusive Live-Overlay, 4-Punkt-Homography, Einzelwurf-Sprachausgabe, dynamischem Checkout-Guide und manuellem Ein-Klick-Override.
+Steeldart-Vision-Web-App (Public Repo `robboddenberg/dart-vision-scorer`) für automatische Punktezählung inklusive Live-Overlay, 4-Punkt-Homography, Einzelwurf-Sprachausgabe, dynamischem Checkout-Guide und manuellem Ein-Klick-Override. Läuft im **Dual-Mode**:
+- **Lokal mit Laptop/PC:** Python/FastAPI (`127.0.0.1:8000`) mit OpenCV-Stream und atomarer JSON-Persistenz.
+- **Standalone auf dem Handy über GitHub Pages (ohne Laptop):** Installierbare HTTPS-PWA (`frontend/`), die die Rückkamera (`facingMode: "environment"`) auf einem Dreifuß direkt im Browser per HTML5 `<canvas>` auswertet (`vision-engine.js`, `scoring-engine.js`, `checkouts.json`, `localStorage`).
 
 **Strikt im MVP:**
 - Turnierregeln `501` und `301` (Double-Out), frei wählbare Leg-Anzahl (`First to X` / `Best of X`), 1 bis 4 Spieler, wechselnder Anwurf, Bust-Logik, 3-Dart-Average, Event-basiertes Undo über Zug-Grenzen.

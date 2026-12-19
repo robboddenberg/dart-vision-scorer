@@ -19,6 +19,10 @@
     AWAITING_CLEAR: "Board räumen",
   };
 
+  const STORAGE_MATCH_KEY = "dart_vision_match_archive_v1";
+  const STORAGE_CAL_KEY = "dart_vision_calibration_v1";
+
+  let backendMode = false;
   let sessionRevision = 0;
   let calibrationRevision = 0;
   let currentState = null;
@@ -26,10 +30,39 @@
   let patchTargetEventId = null;
   let audioEnabled = true;
   let audioLang = "de-DE";
+  let audioUnlocked = false;
   let setupMode = 501;
+
+  let browserEngine = null;
+  let checkoutGuide = null;
+
+  // Browser-Kamera & Vision-Pipeline (Standalone-Dreifuss-Modus)
+  let cameraStream = null;
+  let cameraActive = false;
+  let cameraRafId = null;
+  let wakeLock = null;
+  let tapCalibrationPoints = [];
+  let tapCalibrating = false;
+  let warpLut = null;
+  let emptyBoardLuma = null;
+  let prevDartLuma = null;
+  let prevFrameLuma = null;
+  let lastLutDims = { width: 0, height: 0 };
+
+  const captureSm = new window.DartVision.BrowserCaptureStateMachine({
+    settlingMs: 300,
+    motionThresholdPx: 100.0,
+    minDartAreaPx: 120.0,
+    handAreaThresholdPx: 18000.0,
+    clearThresholdPx: 80.0,
+  });
+
+  const scratchCanvas = document.createElement("canvas");
+  const scratchCtx = scratchCanvas.getContext("2d", { willReadFrequently: true });
 
   const els = {
     statusPill: document.getElementById("capture-status-pill"),
+    modeSourceBadge: document.getElementById("mode-source-badge"),
     audioToggle: document.getElementById("btn-audio-toggle"),
     audioLabel: document.getElementById("audio-label"),
     langToggle: document.getElementById("btn-lang-toggle"),
@@ -50,6 +83,12 @@
     calibrationBadge: document.getElementById("calibration-badge"),
     boardRings: document.getElementById("board-rings"),
     boardHitMarkers: document.getElementById("board-hit-markers"),
+    cameraVideo: document.getElementById("camera-video"),
+    cameraOverlay: document.getElementById("camera-overlay-canvas"),
+    loupeCanvas: document.getElementById("loupe-canvas"),
+    cameraToggle: document.getElementById("btn-camera-toggle"),
+    tapCalibrateBtn: document.getElementById("btn-tap-calibrate"),
+    cameraHint: document.getElementById("camera-hint"),
     setupDialog: document.getElementById("setup-dialog"),
     setupForm: document.getElementById("setup-form"),
     setupPlayerCount: document.getElementById("setup-player-count"),
@@ -64,6 +103,18 @@
   function polarToSvg(rPx, angleDeg) {
     const rad = (angleDeg * Math.PI) / 180;
     return [300 + rPx * Math.sin(rad), 300 - rPx * Math.cos(rad)];
+  }
+
+  function unlockIosAudio() {
+    if (audioUnlocked || typeof window.speechSynthesis === "undefined") return;
+    try {
+      const primer = new SpeechSynthesisUtterance(" ");
+      primer.volume = 0;
+      window.speechSynthesis.speak(primer);
+      audioUnlocked = true;
+    } catch {
+      // Ignorieren, falls Browser SpeechSynthesis blockiert
+    }
   }
 
   function renderBoardSvg() {
@@ -157,11 +208,16 @@
     }
 
     if (followText) {
-      firstUtterance.onend = () => {
+      let spokenFollow = false;
+      const speakFollow = () => {
+        if (spokenFollow) return;
+        spokenFollow = true;
         const followUtterance = new SpeechSynthesisUtterance(followText);
         followUtterance.lang = audioLang;
         synth.speak(followUtterance);
       };
+      firstUtterance.onend = speakFollow;
+      window.setTimeout(speakFollow, 1400);
     }
 
     synth.speak(firstUtterance);
@@ -178,6 +234,57 @@
       throw new Error(detail);
     }
     return data;
+  }
+
+  function saveStandaloneArchive() {
+    if (!browserEngine) return;
+    try {
+      window.localStorage.setItem(STORAGE_MATCH_KEY, JSON.stringify(browserEngine.toArchive()));
+    } catch {
+      // Speicher voll oder privat
+    }
+  }
+
+  function saveStandaloneCalibration(points) {
+    try {
+      window.localStorage.setItem(STORAGE_CAL_KEY, JSON.stringify(points));
+    } catch {
+      // Ignorieren
+    }
+  }
+
+  function loadStandaloneCalibration() {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_CAL_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) && parsed.length === 4 ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function scoreFromInput(segment, multiplier, source = "manual") {
+    if (multiplier === 0 || segment === 0) {
+      return { segment: 0, multiplier: 0, points: 0, label: "Miss", source };
+    }
+    if (segment === 25) {
+      return {
+        segment: 25,
+        multiplier,
+        points: 25 * multiplier,
+        label: multiplier === 2 ? "Bull" : "25",
+        source,
+      };
+    }
+    const prefix = multiplier === 3 ? "T" : multiplier === 2 ? "D" : "S";
+    return {
+      segment,
+      multiplier,
+      points: segment * multiplier,
+      label: `${prefix}${segment}`,
+      source,
+    };
   }
 
   function renderMatchState(state) {
@@ -272,56 +379,314 @@
     renderHitMarkers(state);
   }
 
-  function updateHealthUi(health) {
-    const label = STATE_LABELS[health.capture_state] || health.capture_state;
+  function updateStatusPill(stateValue, isCalibrated = null) {
+    const label = STATE_LABELS[stateValue] || stateValue;
     els.statusPill.textContent = label;
-    els.statusPill.dataset.state = health.capture_state;
-    els.calibrationBadge.textContent = health.calibrated ? "Kalibriert" : "Unkalibriert";
+    els.statusPill.dataset.state = stateValue;
+    if (isCalibrated !== null) {
+      els.calibrationBadge.textContent = isCalibrated ? "Kalibriert" : "Unkalibriert";
+    }
   }
 
-  async function submitDart(segment, multiplier) {
+  function applyFeedbackStatus(state) {
+    if (state.last_event_status === "bust") {
+      els.feedback.textContent = "Bust: Aufnahme zurückgesetzt";
+    } else if (state.last_event_status === "leg_won") {
+      els.feedback.textContent = "Leg gewonnen";
+    } else if (state.last_event_status === "match_won") {
+      els.feedback.textContent = "Match gewonnen";
+    }
+  }
+
+  async function submitDart(segment, multiplier, source = "manual", hit = null) {
+    unlockIosAudio();
     els.feedback.textContent = "";
     try {
-      let data;
-      if (patchTargetEventId) {
-        data = await apiJson(`/api/match/dart/${encodeURIComponent(patchTargetEventId)}`, {
-          method: "PATCH",
-          body: JSON.stringify({
-            if_revision: sessionRevision,
-            segment,
-            multiplier,
-            source: "override",
-          }),
-        });
-        patchTargetEventId = null;
-        els.padModeTitle.textContent = "Manuelle Eingabe";
+      let nextState;
+      if (backendMode) {
+        let data;
+        if (patchTargetEventId) {
+          data = await apiJson(`./api/match/dart/${encodeURIComponent(patchTargetEventId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              if_revision: sessionRevision,
+              segment,
+              multiplier,
+              source: "override",
+            }),
+          });
+          patchTargetEventId = null;
+          els.padModeTitle.textContent = "Manuelle Eingabe";
+        } else {
+          data = await apiJson("./api/match/dart", {
+            method: "POST",
+            body: JSON.stringify({
+              if_revision: sessionRevision,
+              segment,
+              multiplier,
+              source,
+            }),
+          });
+        }
+        sessionRevision = data.meta.revision;
+        nextState = data.state;
       } else {
-        data = await apiJson("/api/match/dart", {
-          method: "POST",
-          body: JSON.stringify({
-            if_revision: sessionRevision,
-            segment,
-            multiplier,
-            source: "manual",
-          }),
-        });
+        if (patchTargetEventId) {
+          nextState = browserEngine.patchDart(
+            patchTargetEventId,
+            scoreFromInput(segment, multiplier, "override")
+          );
+          patchTargetEventId = null;
+          els.padModeTitle.textContent = "Manuelle Eingabe";
+        } else {
+          nextState = browserEngine.recordDart(
+            scoreFromInput(segment, multiplier, source),
+            hit
+          );
+        }
+        saveStandaloneArchive();
       }
-      sessionRevision = data.meta.revision;
-      renderMatchState(data.state);
 
-      const lastEvent = data.state.events[data.state.events.length - 1];
+      renderMatchState(nextState);
+      const lastEvent = nextState.events[nextState.events.length - 1];
       if (lastEvent) {
-        speakDartAndFollowup(lastEvent.score, data.state);
+        speakDartAndFollowup(lastEvent.score, nextState);
       }
-      if (data.state.last_event_status === "bust") {
-        els.feedback.textContent = "Bust: Aufnahme zurückgesetzt";
-      } else if (data.state.last_event_status === "leg_won") {
-        els.feedback.textContent = "Leg gewonnen";
-      } else if (data.state.last_event_status === "match_won") {
-        els.feedback.textContent = "Match gewonnen";
-      }
+      applyFeedbackStatus(nextState);
+      return nextState;
     } catch (err) {
       els.feedback.textContent = err.message;
+      return null;
+    }
+  }
+
+  function getVideoRenderBox() {
+    const video = els.cameraVideo;
+    const rect = video.getBoundingClientRect();
+    const vw = video.videoWidth || rect.width;
+    const vh = video.videoHeight || rect.height;
+    if (!rect.width || !rect.height || !vw || !vh) {
+      return null;
+    }
+
+    const videoRatio = vw / vh;
+    const boxRatio = rect.width / rect.height;
+    let renderW = rect.width;
+    let renderH = rect.height;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    if (boxRatio > videoRatio) {
+      renderW = rect.height * videoRatio;
+      offsetX = (rect.width - renderW) / 2;
+    } else {
+      renderH = rect.width / videoRatio;
+      offsetY = (rect.height - renderH) / 2;
+    }
+
+    return { rect, vw, vh, renderW, renderH, offsetX, offsetY };
+  }
+
+  function clientToVideoCoords(clientX, clientY) {
+    const box = getVideoRenderBox();
+    if (!box) {
+      return { x: 0, y: 0 };
+    }
+    const relX = Math.min(Math.max(clientX - box.rect.left - box.offsetX, 0), box.renderW);
+    const relY = Math.min(Math.max(clientY - box.rect.top - box.offsetY, 0), box.renderH);
+    return {
+      x: (relX / box.renderW) * box.vw,
+      y: (relY / box.renderH) * box.vh,
+    };
+  }
+
+  function drawCalibrationOverlay() {
+    const canvas = els.cameraOverlay;
+    const box = getVideoRenderBox();
+    if (!box) return;
+
+    canvas.width = box.rect.width;
+    canvas.height = box.rect.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    tapCalibrationPoints.forEach((pt, idx) => {
+      const cx = box.offsetX + (pt.x / box.vw) * box.renderW;
+      const cy = box.offsetY + (pt.y / box.vh) * box.renderH;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(59, 130, 246, 0.85)";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "600 12px Inter, sans-serif";
+      ctx.fillText(String(idx + 1), cx + 12, cy + 4);
+    });
+  }
+
+  function drawLoupe(videoX, videoY) {
+    const video = els.cameraVideo;
+    if (!video.videoWidth || !video.videoHeight) return;
+    const loupe = els.loupeCanvas;
+    loupe.classList.remove("hidden");
+    const ctx = loupe.getContext("2d");
+    if (!ctx) return;
+
+    const patchSize = 40;
+    const sx = Math.max(0, Math.min(video.videoWidth - patchSize, videoX - patchSize / 2));
+    const sy = Math.max(0, Math.min(video.videoHeight - patchSize, videoY - patchSize / 2));
+    ctx.clearRect(0, 0, loupe.width, loupe.height);
+    ctx.drawImage(video, sx, sy, patchSize, patchSize, 0, 0, loupe.width, loupe.height);
+
+    ctx.strokeStyle = "#3B82F6";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(loupe.width / 2, 0);
+    ctx.lineTo(loupe.width / 2, loupe.height);
+    ctx.moveTo(0, loupe.height / 2);
+    ctx.lineTo(loupe.width, loupe.height / 2);
+    ctx.stroke();
+  }
+
+  function applyBrowserCalibration(points) {
+    const video = els.cameraVideo;
+    const vw = video.videoWidth || 640;
+    const vh = video.videoHeight || 480;
+    warpLut = window.DartVision.buildWarpLut(points, vw, vh);
+    lastLutDims = { width: vw, height: vh };
+    emptyBoardLuma = null;
+    prevDartLuma = null;
+    prevFrameLuma = null;
+    captureSm.reset();
+    saveStandaloneCalibration(points);
+    updateStatusPill("IDLE", true);
+    drawCalibrationOverlay();
+  }
+
+  async function requestWakeLock() {
+    if (!("wakeLock" in navigator)) return;
+    try {
+      wakeLock = await navigator.wakeLock.request("screen");
+    } catch {
+      // WakeLock nicht unterstuetzt oder Akku-Sparmodus
+    }
+  }
+
+  function processCameraLoop() {
+    if (!cameraActive) return;
+    const video = els.cameraVideo;
+
+    if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0 && warpLut) {
+      if (lastLutDims.width !== video.videoWidth || lastLutDims.height !== video.videoHeight) {
+        if (tapCalibrationPoints.length === 4) {
+          applyBrowserCalibration(tapCalibrationPoints);
+        }
+      }
+
+      if (scratchCanvas.width !== video.videoWidth || scratchCanvas.height !== video.videoHeight) {
+        scratchCanvas.width = video.videoWidth;
+        scratchCanvas.height = video.videoHeight;
+      }
+
+      scratchCtx.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
+      const rgba = scratchCtx.getImageData(0, 0, video.videoWidth, video.videoHeight).data;
+      const warpedLuma = window.DartVision.warpToLuma(rgba, warpLut);
+
+      if (!emptyBoardLuma) {
+        emptyBoardLuma = warpedLuma;
+        prevDartLuma = warpedLuma;
+        prevFrameLuma = warpedLuma;
+      } else {
+        const motion = window.DartVision.countDiffAndMask(prevFrameLuma, warpedLuma);
+        prevFrameLuma = warpedLuma;
+        const diffEmpty = window.DartVision.countDiffAndMask(emptyBoardLuma, warpedLuma);
+        const diffDart = window.DartVision.countDiffAndMask(prevDartLuma, warpedLuma);
+        const dartCount = currentState ? currentState.current_turn_darts.length : 0;
+
+        const transition = captureSm.step(
+          motion.count,
+          diffDart.count,
+          diffEmpty.count,
+          Date.now(),
+          dartCount
+        );
+        updateStatusPill(transition.state);
+
+        if (transition.action === "score_dart") {
+          const hits = window.DartVision.detectDartTipFromMask(diffDart.mask, 600, 600, 120);
+          if (hits.length > 0) {
+            const hit = hits[0];
+            const score = window.DartVision.pointToScore(hit.x, hit.y, "vision");
+            prevDartLuma = warpedLuma;
+            submitDart(score.segment, score.multiplier, "vision", hit).then((nextState) => {
+              if (
+                nextState &&
+                (nextState.last_event_status === "bust" ||
+                  nextState.last_event_status === "leg_won" ||
+                  nextState.last_event_status === "match_won")
+              ) {
+                captureSm.forceAwaitingClear();
+                updateStatusPill("AWAITING_CLEAR");
+              }
+            });
+          }
+        } else if (transition.action === "board_cleared") {
+          emptyBoardLuma = warpedLuma;
+          prevDartLuma = warpedLuma;
+        }
+      }
+    }
+
+    cameraRafId = window.requestAnimationFrame(processCameraLoop);
+  }
+
+  async function toggleCamera() {
+    unlockIosAudio();
+    if (cameraActive) {
+      cameraActive = false;
+      if (cameraRafId !== null) window.cancelAnimationFrame(cameraRafId);
+      if (cameraStream) {
+        cameraStream.getTracks().forEach((t) => t.stop());
+      }
+      cameraStream = null;
+      els.cameraToggle.textContent = "Kamera starten";
+      return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      els.feedback.textContent = "Kamera-API im Browser nicht verfügbar.";
+      return;
+    }
+
+    try {
+      cameraStream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+      });
+      els.cameraVideo.srcObject = cameraStream;
+      await els.cameraVideo.play();
+      cameraActive = true;
+      els.cameraToggle.textContent = "Kamera stoppen";
+      await requestWakeLock();
+
+      const savedPts = loadStandaloneCalibration();
+      if (savedPts) {
+        tapCalibrationPoints = savedPts;
+        applyBrowserCalibration(savedPts);
+      }
+
+      cameraRafId = window.requestAnimationFrame(processCameraLoop);
+    } catch (err) {
+      els.feedback.textContent = `Kamera-Start fehlgeschlagen: ${err.message}`;
     }
   }
 
@@ -410,7 +775,98 @@
   }
 
   function bindEvents() {
+    const onGlobalTouch = () => captureSm.suppressTouch(Date.now(), 1200);
+    window.addEventListener("pointerdown", onGlobalTouch, { capture: true, passive: true });
+    window.addEventListener("touchstart", onGlobalTouch, { capture: true, passive: true });
+
+    document.addEventListener("visibilitychange", async () => {
+      if (document.visibilityState === "visible" && cameraActive) {
+        if (els.cameraVideo.paused) {
+          els.cameraVideo.play().catch(() => {});
+        }
+        await requestWakeLock();
+      }
+    });
+
+    document.querySelectorAll(".mobile-nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tab = btn.dataset.tab;
+        document.body.dataset.mobileTab = tab;
+        document.querySelectorAll(".mobile-nav-btn").forEach((other) => {
+          other.classList.toggle("active", other === btn);
+        });
+        if (tab === "kamera") {
+          drawCalibrationOverlay();
+        }
+      });
+    });
+
+    els.cameraToggle.addEventListener("click", toggleCamera);
+
+    els.tapCalibrateBtn.addEventListener("click", () => {
+      tapCalibrating = true;
+      tapCalibrationPoints = [];
+      drawCalibrationOverlay();
+      els.cameraHint.textContent = "Punkt 1/4: Tippe genau auf die Drahtkreuzung 20 / 1 am äußeren Double-Ring.";
+    });
+
+    let pointerAiming = false;
+
+    els.cameraOverlay.addEventListener("pointerdown", (evt) => {
+      if (!tapCalibrating) return;
+      pointerAiming = true;
+      if (els.cameraOverlay.setPointerCapture) {
+        try {
+          els.cameraOverlay.setPointerCapture(evt.pointerId);
+        } catch {
+          // Ignorieren falls synthetisches Event
+        }
+      }
+      const pt = clientToVideoCoords(evt.clientX, evt.clientY);
+      drawLoupe(pt.x, pt.y);
+    });
+
+    els.cameraOverlay.addEventListener("pointermove", (evt) => {
+      if (!tapCalibrating) return;
+      const pt = clientToVideoCoords(evt.clientX, evt.clientY);
+      drawLoupe(pt.x, pt.y);
+    });
+
+    els.cameraOverlay.addEventListener("pointerup", async (evt) => {
+      if (!tapCalibrating || !pointerAiming) return;
+      pointerAiming = false;
+      const pt = clientToVideoCoords(evt.clientX, evt.clientY);
+      els.loupeCanvas.classList.add("hidden");
+      tapCalibrationPoints.push({ x: Number(pt.x.toFixed(1)), y: Number(pt.y.toFixed(1)) });
+      drawCalibrationOverlay();
+
+      const count = tapCalibrationPoints.length;
+      if (count < 4) {
+        els.cameraHint.textContent = `Punkt ${count + 1}/4: Ziehe das Fadenkreuz auf ${CALIBRATION_LABELS[count]} und lasse los.`;
+        return;
+      }
+
+      tapCalibrating = false;
+      try {
+        applyBrowserCalibration(tapCalibrationPoints);
+        if (backendMode) {
+          const res = await apiJson("./api/calibration", {
+            method: "PUT",
+            body: JSON.stringify({
+              if_revision: calibrationRevision,
+              source_points: tapCalibrationPoints,
+            }),
+          });
+          calibrationRevision = res.meta.revision;
+        }
+        els.cameraHint.textContent = "Kalibrierung aktiv. Leeres Board wird automatisch als Referenz gemerkt.";
+      } catch (err) {
+        els.feedback.textContent = err.message;
+      }
+    });
+
     els.audioToggle.addEventListener("click", () => {
+      unlockIosAudio();
       audioEnabled = !audioEnabled;
       els.audioToggle.setAttribute("aria-pressed", String(audioEnabled));
       els.audioLabel.textContent = audioEnabled ? "Audio an" : "Audio aus";
@@ -430,12 +886,18 @@
 
     document.getElementById("btn-undo").addEventListener("click", async () => {
       try {
-        const data = await apiJson("/api/match/undo", {
-          method: "POST",
-          body: JSON.stringify({ if_revision: sessionRevision }),
-        });
-        sessionRevision = data.meta.revision;
-        renderMatchState(data.state);
+        if (backendMode) {
+          const data = await apiJson("./api/match/undo", {
+            method: "POST",
+            body: JSON.stringify({ if_revision: sessionRevision }),
+          });
+          sessionRevision = data.meta.revision;
+          renderMatchState(data.state);
+        } else {
+          const state = browserEngine.undoLastDart();
+          saveStandaloneArchive();
+          renderMatchState(state);
+        }
       } catch (err) {
         els.feedback.textContent = err.message;
       }
@@ -445,12 +907,18 @@
 
     document.getElementById("btn-next-turn").addEventListener("click", async () => {
       try {
-        const data = await apiJson("/api/match/next-turn", {
-          method: "POST",
-          body: JSON.stringify({ if_revision: sessionRevision }),
-        });
-        sessionRevision = data.meta.revision;
-        renderMatchState(data.state);
+        if (backendMode) {
+          const data = await apiJson("./api/match/next-turn", {
+            method: "POST",
+            body: JSON.stringify({ if_revision: sessionRevision }),
+          });
+          sessionRevision = data.meta.revision;
+          renderMatchState(data.state);
+        } else {
+          const state = browserEngine.nextTurn();
+          saveStandaloneArchive();
+          renderMatchState(state);
+        }
       } catch (err) {
         els.feedback.textContent = err.message;
       }
@@ -458,7 +926,14 @@
 
     document.getElementById("btn-recalibrate-ref").addEventListener("click", async () => {
       try {
-        await apiJson("/api/capture/recalibrate-ref", { method: "POST" });
+        if (backendMode) {
+          await apiJson("./api/capture/recalibrate-ref", { method: "POST" });
+        }
+        emptyBoardLuma = null;
+        prevDartLuma = null;
+        prevFrameLuma = null;
+        captureSm.reset();
+        updateStatusPill("IDLE");
         els.feedback.textContent = "Leere Board-Referenz aktualisiert";
       } catch (err) {
         els.feedback.textContent = err.message;
@@ -484,22 +959,32 @@
 
     els.setupForm.addEventListener("submit", async (evt) => {
       evt.preventDefault();
+      unlockIosAudio();
       const players = Array.from(els.setupPlayerNames.querySelectorAll("input"))
         .map((inp) => inp.value.trim())
         .filter(Boolean);
+      const cfg = {
+        mode: setupMode,
+        leg_format: els.setupLegFormat.value,
+        legs_target: Number(els.setupLegsTarget.value),
+        players,
+      };
       try {
-        const data = await apiJson("/api/match", {
-          method: "POST",
-          body: JSON.stringify({
-            if_revision: sessionRevision,
-            mode: setupMode,
-            leg_format: els.setupLegFormat.value,
-            legs_target: Number(els.setupLegsTarget.value),
-            players,
-          }),
-        });
-        sessionRevision = data.meta.revision;
-        renderMatchState(data.state);
+        if (backendMode) {
+          const data = await apiJson("./api/match", {
+            method: "POST",
+            body: JSON.stringify({
+              if_revision: sessionRevision,
+              ...cfg,
+            }),
+          });
+          sessionRevision = data.meta.revision;
+          renderMatchState(data.state);
+        } else {
+          browserEngine = new window.DartScoring.BrowserScoringEngine(cfg, [], checkoutGuide);
+          saveStandaloneArchive();
+          renderMatchState(browserEngine.getState());
+        }
         els.setupDialog.close();
       } catch (err) {
         els.feedback.textContent = err.message;
@@ -508,9 +993,12 @@
 
     document.getElementById("btn-open-calibration").addEventListener("click", async () => {
       try {
-        const cal = await apiJson("/api/calibration");
-        calibrationRevision = cal.meta?.revision || 0;
-        const pts = cal.data?.source_points || defaultCanonicalPoints();
+        let pts = loadStandaloneCalibration() || defaultCanonicalPoints();
+        if (backendMode) {
+          const cal = await apiJson("./api/calibration");
+          calibrationRevision = cal.meta?.revision || 0;
+          pts = cal.data?.source_points || pts;
+        }
         renderCalibrationInputs(pts);
         els.calDialog.showModal();
       } catch (err) {
@@ -530,15 +1018,18 @@
         y: Number(els.calPointsGrid.querySelector(`[data-cal-y="${idx}"]`).value),
       }));
       try {
-        const res = await apiJson("/api/calibration", {
-          method: "PUT",
-          body: JSON.stringify({
-            if_revision: calibrationRevision,
-            source_points: pts,
-          }),
-        });
-        calibrationRevision = res.meta.revision;
-        els.calibrationBadge.textContent = "Kalibriert";
+        tapCalibrationPoints = pts;
+        applyBrowserCalibration(pts);
+        if (backendMode) {
+          const res = await apiJson("./api/calibration", {
+            method: "PUT",
+            body: JSON.stringify({
+              if_revision: calibrationRevision,
+              source_points: pts,
+            }),
+          });
+          calibrationRevision = res.meta.revision;
+        }
         els.calDialog.close();
       } catch (err) {
         els.feedback.textContent = err.message;
@@ -571,13 +1062,17 @@
   }
 
   function connectWebSocket() {
+    if (!backendMode) return;
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${proto}//${window.location.host}/ws/live`);
+    const basePath = window.location.pathname.endsWith("/")
+      ? window.location.pathname
+      : `${window.location.pathname}/`;
+    const ws = new WebSocket(`${proto}//${window.location.host}${basePath}ws/live`);
     ws.addEventListener("message", (evt) => {
       try {
         const msg = JSON.parse(evt.data);
         if (msg.type === "state" && msg.payload) {
-          updateHealthUi(msg.payload);
+          updateStatusPill(msg.payload.capture_state, msg.payload.calibrated);
         } else if (msg.type === "match" && msg.payload?.state) {
           sessionRevision = msg.payload.meta?.revision ?? sessionRevision;
           renderMatchState(msg.payload.state);
@@ -590,19 +1085,65 @@
     });
   }
 
+  async function detectBackend() {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 1200);
+    try {
+      const res = await fetch("./api/health", { signal: controller.signal });
+      const contentType = res.headers.get("content-type") || "";
+      if (!res.ok || !contentType.includes("application/json")) {
+        return null;
+      }
+      const data = await res.json();
+      return data && data.status === "ok" ? data : null;
+    } catch {
+      return null;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  function registerServiceWorker() {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+  }
+
   async function init() {
     renderBoardSvg();
     buildManualPad();
     bindEvents();
+    registerServiceWorker();
 
-    const [health, match] = await Promise.all([
-      apiJson("/api/health"),
-      apiJson("/api/match"),
-    ]);
-    updateHealthUi(health);
-    sessionRevision = match.meta?.revision || 0;
-    renderMatchState(match.state);
-    connectWebSocket();
+    const health = await detectBackend();
+    if (health) {
+      backendMode = true;
+      els.modeSourceBadge.textContent = "Lokal-Backend";
+      updateStatusPill(health.capture_state, health.calibrated);
+      const match = await apiJson("./api/match");
+      sessionRevision = match.meta?.revision || 0;
+      renderMatchState(match.state);
+      connectWebSocket();
+      return;
+    }
+
+    backendMode = false;
+    els.modeSourceBadge.textContent = "Standalone-PWA";
+    const table = await fetch("./checkouts.json").then((r) => r.json());
+    checkoutGuide = new window.DartScoring.CheckoutGuide(table);
+
+    let savedArchive = null;
+    try {
+      const raw = window.localStorage.getItem(STORAGE_MATCH_KEY);
+      if (raw) savedArchive = JSON.parse(raw);
+    } catch {
+      savedArchive = null;
+    }
+
+    browserEngine = window.DartScoring.BrowserScoringEngine.fromArchive(savedArchive, checkoutGuide);
+    const savedCal = loadStandaloneCalibration();
+    updateStatusPill("IDLE", Boolean(savedCal));
+    renderMatchState(browserEngine.getState());
   }
 
   init().catch((err) => {

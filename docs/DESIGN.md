@@ -84,3 +84,12 @@ Dieser Design-Vertrag ist verbindlich vor dem ersten Frontend-Code. Ziel ist ein
   - `Space`: Nächster Spieler / Aufnahme abschließen
   - `Escape`: Aktives Modal/Korrektur-Popover schließen
 - **Pflicht-Gate:** Nach der Frontend-Umsetzung wird die laufende App visuell per Browser-Check / Screenshot gegen diesen Vertrag abgenommen.
+
+## 6. Mobile-Dreifuß-Modus & Standalone-PWA (Phase 4)
+
+- **Mobile-First Tabs (`<= 960px`, Touch-Ziele `>= 44px`):** Fixe Bottom-Navigation mit 3 klaren Ansichten:
+  1. **`Oche` (Standard im Spiel):** Voller Bildschirm für Restscore, Checkout-Badges, 3 Dart-Slots und `Undo`/`Miss`/`Nächster`. Das aktive `<video>` bleibt dabei gerendert (`position: fixed; width: 1px; height: 1px; opacity: 0.01; pointer-events: none; z-index: -1;`), niemals `display: none`, damit iOS Safari den Video-Stream nicht einfriert.
+  2. **`Kamera`:** Live-Rückkamera-Vorschau (`<video playsinline muted autoplay>`) mit Start/Stopp-Button, 4-Punkt-Tap-Kalibrierung direkt auf dem Kamerabild (`touch-action: none`, exaktes `clientToVideoCoords()`-Mapping, 3x-Zoom-Lupe), Referenz-Reset (`Leeres Board merken`) und Live-Statuspille.
+  3. **`Eingabe`:** Manuelle Segment-Matrix (`1..20`, `Single`/`Double`/`Triple`, `25`, `Bull`, `Miss`) und Ein-Klick-Korrektur.
+- **PWA-Installation (iOS & Android):** `manifest.json` (`display: "standalone"`, `theme_color: "#0B0D11"`, `background_color: "#0B0D11"`, Relative-Start-URL `./`) und Offline-Service-Worker `sw.js`.
+- **Relative Asset-Pfade:** Alle `<link>`, `<script>` und `fetch()`-Aufrufe nutzen `./`-Pfade, damit die App sowohl lokal (`127.0.0.1:8000`) als auch unter `https://robboddenberg.github.io/dart-vision-scorer/` ohne 404 lädt.

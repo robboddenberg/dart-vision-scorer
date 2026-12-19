@@ -50,8 +50,17 @@ Die 4 Kalibrierpunkte werden manuell auf 4 exakt definierte Drahtgitter-Schnittp
 > [!NOTE]
 > Die 4 Schnittpunkte liegen exakt im 90-Grad-Abstand zueinander (`9°`, `99°`, `189°`, `279°`) und spannen ein maximales Quadrat über dem äußeren Double-Ring auf. Das minimiert die Konditionszahl der Homography-Matrix und reduziert Projektionsfehler am Rand.
 
-## 4. Audio-Caller & Deployment-Grenze
+## 4. Audio-Caller, Mobile-Dreifuß-Setup & Dual-Mode-PWA (Phase 4)
 
-- **0-EUR-Offline-Audio:** Die Sprachausgabe nutzt ausschließlich die Browser-API `window.speechSynthesis` (DE/EN umschaltbar). Vor jedem neuen Wurf ruft das Frontend zwingend `speechSynthesis.cancel()` auf, um Warteschlangen-Staus bei schnellen Würfen auszuschließen.
-- **Deployment-Grenze:** Die volle Video-CV-App läuft lokal über Python/FastAPI (`start.ps1` oder Docker). Ein eventuelles späteres GitHub-Pages-Deployment darf niemals ein Python-CV-Backend vortäuschen, sondern würde klar als statisches Offline-Scoreboard abgegrenzt.
-- **Arbeitsumgebung:** Alle Tests, Pfade und CI-Skripte sind plattformunabhängig (`pathlib.Path`, `python -m pytest`) ohne fest codierte lokale Windows-Pfade.
+- **0-EUR-Offline-Audio (inkl. iOS Safari Unlock):** Die Sprachausgabe nutzt ausschließlich `window.speechSynthesis` (DE/EN umschaltbar) mit `speechSynthesis.cancel()` + `onend`-Verkettung. Auf iOS Safari erfolgt beim ersten synchronen Nutzerklick (z. B. `Kamera starten` oder `Match starten`) ein stummer Audio-Unlock mit `new SpeechSynthesisUtterance(" ")` (`volume = 0`, ohne direktes `cancel()`), damit automatische Kamera-Treffer ausgesprochen werden dürfen.
+- **Standalone-Handy-auf-Dreifuß (ohne Laptop, GitHub Pages HTTPS):**
+  - Die **Rückkamera** (`getUserMedia` mit `facingMode: { ideal: "environment" }`, `<video playsinline muted autoplay>`) filmt das Winmau Blade 5, während das **Display** Richtung Oche/Spieler zeigt.
+  - **iOS-Safari-Video-Regel:** Das `<video>`-Element darf beim Wechsel in den `Oche`-Tab **niemals** per `display: none` (auch nicht über einen Eltern-Container) ausgeblendet werden, da iOS Safari sonst den Hardware-Decoder pausiert. Stattdessen bleibt es außerhalb des `Kamera`-Tabs minimal gerendert (`position: fixed; width: 1px; height: 1px; opacity: 0.01; pointer-events: none; z-index: -1;`) und ruft bei `visibilitychange` ggf. `video.play().catch(...)` auf.
+  - **Screen Wake Lock (`navigator.wakeLock`):** Hält das Display während aktiver Kamera wach (inkl. Re-Acquire bei `visibilitychange`).
+  - **Reine JS-Homography + Warp-LUT (`vision-engine.js`):** 8x8-Gauß-Elimination + vorgerechnete Pixel-Lookup-Table innerhalb der kreisförmigen ROI-Maske (ohne schweres OpenCV.js WASM, wenige Millisekunden pro Frame auf iPhone 12). Bei Änderung von `videoWidth`/`videoHeight` (z. B. Gerätedrehung) wird die Warp-LUT automatisch neu berechnet.
+  - **4-Punkt-Tap-Koordinaten & `touch-action: none`:** Die Kalibrierfläche rendert exakt im nativen Video-Seitenverhältnis (oder nutzt `clientToVideoCoords()` inkl. Letterboxing-Offset) mit `touch-action: none` gegen Scroll/Zoom beim Ziehen.
+  - **Touch-Wackel-Schutz (`1200 ms`):** Global auf `pointerdown`/`touchstart` (`capture: true, passive: true`) gebunden; jede Display-Berührung pausiert die Vision-Bewegungserkennung für `1200 ms` und bricht einen laufenden `MOTION_DETECTED`/`SETTLING`-Zyklus ab, damit Stativ-Vibrationen beim Tippen keinen Phantom-Wurf auslösen.
+- **Dual-Mode-Deployment-Grenze:**
+  - Ist ein lokales FastAPI-Backend unter `./api/health` erreichbar (`1200 ms` `AbortController`, `res.ok`, `content-type` JSON und `data.status === "ok"`), nutzt die App den lokalen Server. Im Standalone-Modus wird `connectWebSocket()` komplett deaktiviert.
+  - Auf GitHub Pages (`https://robboddenberg.github.io/dart-vision-scorer/`, deployed aus `frontend/` über `.github/workflows/pages.yml`) schaltet die App automatisch in den **Standalone-Browser-Vision-Modus** (`localStorage` statt `data/*.json`). Alle Asset-Pfade sind zwingend relativ (`./`), `sw.js` umgeht strikt alle Nicht-`GET`- und `/api/`-Requests, und FastAPI setzt explizit `application/javascript` für `.js` (Windows-MIME-Schutz) sowie `Cache-Control: no-cache` auf `/sw.js`.
+- **Arbeitsumgebung:** Alle Tests, Pfade und CI-Skripte sind plattformunabhängig (`pathlib.Path`, `pytest`) ohne fest codierte lokale Windows-Pfade.

@@ -1,17 +1,22 @@
 {
-  "id": "DART-PHASE-3-RELEASE",
-  "goal": "Release-Haertung, CI/Docker/Start-Skripte, finales README, Security-Audit und unabhaengiges Verifier-Gate fuer das Public Repo robboddenberg/dart-vision-scorer.",
+  "id": "DART-PHASE-4-MOBILE-VISION-PWA",
+  "goal": "Dual-Mode Standalone iPhone/Android Vision PWA fuer GitHub Pages (ohne Laptop): Browser-Rueckkamera, 4-Punkt-Tap-Kalibrierung mit Lupe, reine JS-Homography + Warp-LUT, Dual-Referenz, State Machine mit 1200-ms-Touch-Schutz, PCA-Spitzen-Heuristik, 501/301-Client-Engine + checkouts.json, PWA-Manifest/Service-Worker, Mobile-Oche-Ansicht und GitHub-Pages-Workflow.",
   "editable_files": [
-    "LICENSE",
+    "backend/api/app.py",
+    "frontend/index.html",
+    "frontend/style.css",
+    "frontend/app.js",
+    "frontend/vision-engine.js",
+    "frontend/scoring-engine.js",
+    "frontend/checkouts.json",
+    "frontend/manifest.json",
+    "frontend/sw.js",
+    ".github/workflows/pages.yml",
     "README.md",
-    "start.ps1",
-    "Dockerfile",
-    "docker-compose.yml",
-    ".github/workflows/ci.yml",
-    "backend/api/routes.py",
     "docs/SESSION-STATE.md"
   ],
   "protected_files": [
+    "tests/test_pwa_parity.py",
     "tests/test_calibration.py",
     "tests/test_scoring.py",
     "tests/test_state_machine.py",
@@ -21,11 +26,11 @@
     "docs/CONSTRAINTS.md"
   ],
   "acceptance_criteria": [
-    "Alle 40 pytest-Tests laufen ohne Skip oder geloeschte Assertions gruen.",
-    "ruff check backend und mypy --strict backend tests liefern 0 Fehler.",
-    "Keine Secrets, keine lokalen Windows-Pfade, kein data/, keine .bak.*, keine Videos/Kamerabilder, keine Gedankenstriche und keine Emojis im Repository.",
-    "LICENSE (MIT), start.ps1, Dockerfile, docker-compose.yml, .github/workflows/ci.yml und finales README.md sind vollstaendig und konsistent.",
-    "Unabhaengiges Verifier-Gate auf getrenntem Modell liefert [accepted]."
+    "frontend/checkouts.json ist byte-identisch mit backend/scoring/checkouts.json; manifest.json und sw.js machen die App als Standalone-PWA installierbar.",
+    "Alle Asset-Pfade in frontend/ sind relativ (./) und funktionieren sowohl lokal unter 127.0.0.1:8000 als auch unter dem GitHub-Pages-Unterpfad /dart-vision-scorer/.",
+    "frontend/vision-engine.js implementiert Rueckkamera (playsinline muted autoplay, environment), 4-Punkt-Tap-Kalibrierung mit 3x-Lupe, reine JS-Homography + Warp-LUT, ROI-Maske, Dual-Referenz, State Machine mit 1200-ms-Touch-Wackel-Schutz, PCA-Spitzen-Heuristik und exaktes WDF-Polar-Mapping.",
+    "frontend/scoring-engine.js bildet 501/301 Double-Out, Legs, Bust, Replay-Undo/PATCH, 3-Dart-Average, Checkout-Guide und localStorage-Persistenz vollstaendig ohne Backend ab.",
+    "Alle 46 pytest-Tests (Phase 1 bis 4), ruff check backend, mypy --strict backend tests und der mobile Browser-Check (390x844 Standalone-Modus) laufen gruen; protected_files bleiben unveraendert."
   ],
   "verify_cmd": [
     "pytest",
@@ -33,5 +38,5 @@
   ],
   "timeout_seconds": 60,
   "max_attempts": 3,
-  "task_minutes": 20
+  "task_minutes": 30
 }

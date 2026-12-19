@@ -2,38 +2,34 @@
 titel: Session-State & Handoff
 projekt: dart-vision-scorer
 stand: 2026-12-19
-phase: Phase 3 abgeschlossen (MVP v0.1.0 verifiziert und auf GitHub veröffentlicht)
+phase: Phase 4C abgeschlossen (Standalone Mobile Vision PWA verifiziert & bereit für GitHub Pages)
 ---
 
 # docs/SESSION-STATE.md: Aktueller Stand & Handoff
 
 ## 1. Status-Überblick
 
-- **Aktuelle Phase:** Phase 3 (`DART-PHASE-3-RELEASE`) vollständig abgeschlossen.
-- **Unabhängiges Verifier-Gate (`Gemini Carbon High`):** `[accepted]` (`0` Blocker; alle optionalen Hinweise aus dem Audit direkt eingearbeitet).
-- **Deterministische Abnahme:**
-  - `verify_receipt.py verify`: `[accepted] DART-PHASE-3-RELEASE` (`protected_integrity.ok = true`)
-  - `pytest -v`: `40 passed` (`0` Fehler, `0` Skips)
+- **Aktuelle Phase:** Phase 4 (`DART-PHASE-4-MOBILE-VISION-PWA`, Dual-Mode Standalone Handy-PWA + GitHub Pages) vollständig abgeschlossen und durch `Gemini Carbon (High)` mit **`[accepted]`** abgenommen.
+- **Abnahme-Belege:**
+  - `verify_receipt.py verify`: `[accepted] DART-PHASE-4-MOBILE-VISION-PWA` (`protected_integrity.ok = true`, alle 8 `protected_files` unverändert)
+  - `pytest -v`: `46 passed` (`0` Fehler, `0` Skips)
   - `ruff check backend`: `All checks passed!`
-  - `mypy --strict backend tests`: `Success: no issues found in 28 source files`
-  - **Visueller Browser-Check (`127.0.0.1:8000`):** Obsidian Dark Anti-Slop-UI (`#0B0D11` / `#12151C`, `0` Console-Errors, `T20` -> `441` + `Undo` -> `501`) live bestätigt.
+  - `mypy --strict backend tests`: `Success: no issues found in 29 source files`
+  - **Hygiene & Security-Scan:** `61` Repo-Dateien geprüft, `0` Funde.
+  - **Standalone-PWA-Live-Check ohne Python-Backend (`390x844`):** `Standalone-PWA`-Erkennung, `301 Double-Out` -> `170` Rest -> grüne Checkout-Badges `T20` `T20` `Bull` sowie `localStorage`-Persistenz nach Reload mit `0` Console-Errors bestätigt.
 
-## 2. Veröffentlichter MVP-Stand (`robboddenberg/dart-vision-scorer`)
+## 2. Veröffentlichter Funktionsumfang (v0.2.0 Dual-Mode PWA)
 
-- **Kernmodule:** `backend/calibration/`, `backend/capture/`, `backend/detection/`, `backend/scoring/`, `backend/storage.py`, `backend/api/`
-- **Frontend:** `frontend/index.html`, `frontend/style.css`, `frontend/app.js`, `frontend/icon.svg`
-- **Release & CI:** `LICENSE` (MIT), `README.md`, `start.ps1`, `Dockerfile`, `docker-compose.yml`, `.github/workflows/ci.yml`
-- **Tests (`40 passed`):** `tests/test_calibration.py`, `tests/test_scoring.py`, `tests/test_state_machine.py`, `tests/test_storage.py`, `tests/test_detection.py`, `tests/test_api.py`
+- **Standalone Mobile Vision PWA (`frontend/`):**
+  - Rückkamera (`facingMode: environment`, `<video playsinline muted autoplay>`, ohne `display: none` im `Oche`-Tab für iOS Safari) + Screen Wake Lock + iOS-Audio-Unlock.
+  - 4-Punkt-Tap-Kalibrierung direkt auf dem Kamerabild mit 3x-Zoom-Lupe (Ziehen bis zum Loslassen), exakter Letterbox-Projektion (`getVideoRenderBox`), reiner JS-Homography + vorgerechneter ROI-Warp-LUT.
+  - Dual-Referenz, `BrowserCaptureStateMachine` mit `1200 ms` Touch-Wackel-Schutz, singularitätsfreier 2x2-PCA-Spitzen-Heuristik und WDF-Polar-Mapping.
+  - 1:1-Turnier-Engine (`501`/`301` Double-Out, Legs, Bust, Replay-Undo/`PATCH`, 3-Dart-Average, `checkouts.json` für 3/2/1 Darts, `localStorage`).
+  - Installierbare PWA (`manifest.json`, `sw.js` mit `/api/`-Bypass) und automatisches Deployment über `.github/workflows/pages.yml` nach `https://robboddenberg.github.io/dart-vision-scorer/`.
+- **Lokaler Python/FastAPI-Modus (`backend/`):** Unverändert kompatibel unter `http://127.0.0.1:8000` (`start.ps1` / Docker).
 
-## 3. Modell-Splitting-Dokumentation (inkl. Gemini Helium)
+## 3. Nächster Praxisschritt am Winmau Blade 5
 
-- **Planung / Architektur (`planner`):** `Gemini 4 Neon (High)`
-- **Umsetzung / Worker (`Phase 1 & 2`):** `Gemini 4 Hydrogen` (oder `Gemini Helium` für schnelle Teilaufgaben und Doku-Pflege)
-- **Unabhängige Abnahme (`verifier`):** `Gemini 4 Carbon (High)`
-
-## 4. Nächster Schritt (Realtest vor dem Board)
-
-1. Kamera (USB-Webcam oder iPhone 12 via Camo/DroidCam) starr leicht frontal vor dem Winmau Blade 5 montieren und über `.\start.ps1` starten.
-2. Im Browser (`http://127.0.0.1:8000`) die 4 Drahtkreuzungen (`20/1`, `6/10`, `3/19`, `11/14`) kalibrieren.
-3. Golden Set (10 bis 20 echte Würfe inkl. Double, Triple, dicht gepacktem Dart, Bounce-Out und Hand beim Ziehen) lokal testen und Schwellenwerte (`MIN_DART_AREA_PX`, `HAND_AREA_THRESHOLD_PX`, `SETTLING_MS`) in `.env` feinjustieren.
-4. Optional nach stabilem Realtest: Public Repo mit Google Stitch Loop koppeln oder Features vom Parkplatz (`docs/FEATURE-INVENTAR.md`) freischalten.
+1. Auf dem iPhone `https://robboddenberg.github.io/dart-vision-scorer/` in Safari öffnen (optional *Teilen -> Zum Home-Bildschirm*).
+2. iPhone auf den Dreifuß stellen (Rückkamera frontal/leicht versetzt aufs Board, Display Richtung Oche).
+3. Im Tab `Kamera` auf `Kamera starten` und `4-Punkt-Tap` tippen, die 4 Drahtkreuzungen (`20/1`, `6/10`, `3/19`, `11/14`) mit der 3x-Lupe anvisieren und danach in den `Oche`-Tab wechseln.

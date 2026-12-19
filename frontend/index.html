@@ -2,12 +2,16 @@
 <html lang="de" data-theme="dark">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d11" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>dart-vision-scorer</title>
-  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
-  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="stylesheet" href="./style.css" />
 </head>
-<body>
+<body data-mobile-tab="oche">
   <header class="topbar">
     <div class="topbar-brand">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -17,6 +21,7 @@
       </svg>
       <span class="brand-title">dart-vision-scorer</span>
       <span class="status-pill" id="capture-status-pill" data-testid="capture-status">Bereit</span>
+      <span class="meta-badge" id="mode-source-badge" data-testid="mode-source-badge">Browser-PWA</span>
     </div>
 
     <div class="topbar-actions">
@@ -123,13 +128,30 @@
             <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
             <path d="M21 3v5h-5" />
           </svg>
-          <span>Referenz neu</span>
+          <span>Leeres Board merken</span>
         </button>
       </div>
     </section>
 
-    <section class="panel control-panel" aria-label="Board-Overlay und manuelle Eingabe">
-      <div class="board-stage">
+    <section class="panel control-panel" aria-label="Kamera, Board-Overlay und manuelle Eingabe">
+      <div class="camera-section" id="camera-section">
+        <div class="stage-header">
+          <span class="stage-title">Rückkamera (Dreifuß-Modus)</span>
+          <div class="camera-controls">
+            <button type="button" class="btn btn-primary btn-compact" id="btn-camera-toggle" data-testid="btn-camera-toggle">Kamera starten</button>
+            <button type="button" class="btn btn-secondary btn-compact" id="btn-tap-calibrate" data-testid="btn-tap-calibrate">4-Punkt-Tap</button>
+          </div>
+        </div>
+
+        <div class="camera-viewport" id="camera-viewport">
+          <video id="camera-video" playsinline muted autoplay></video>
+          <canvas id="camera-overlay-canvas" class="camera-overlay-canvas"></canvas>
+          <canvas id="loupe-canvas" class="loupe-canvas hidden" width="120" height="120"></canvas>
+        </div>
+        <p class="camera-hint" id="camera-hint" data-testid="camera-hint">Starte die Rückkamera und tippe 4 Drahtkreuzungen am äußeren Double-Ring an (20/1, 6/10, 3/19, 11/14).</p>
+      </div>
+
+      <div class="board-stage" id="board-stage">
         <div class="stage-header">
           <span class="stage-title">Live-Board-Overlay (600x600)</span>
           <span class="calibration-badge" id="calibration-badge" data-testid="calibration-badge">Unkalibriert</span>
@@ -141,7 +163,7 @@
         </svg>
       </div>
 
-      <div class="manual-pad" data-testid="manual-pad">
+      <div class="manual-pad" id="manual-pad" data-testid="manual-pad">
         <div class="pad-header">
           <span class="stage-title" id="pad-mode-title">Manuelle Eingabe</span>
           <div class="multiplier-switch" role="group" aria-label="Multiplikator">
@@ -161,6 +183,33 @@
       </div>
     </section>
   </main>
+
+  <nav class="mobile-bottom-nav" aria-label="Mobile Ansichten">
+    <button type="button" class="mobile-nav-btn active" data-tab="oche" data-testid="nav-oche">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <path d="M8 10h8" />
+        <path d="M8 14h5" />
+      </svg>
+      <span>Oche</span>
+    </button>
+    <button type="button" class="mobile-nav-btn" data-tab="kamera" data-testid="nav-kamera">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+        <circle cx="12" cy="13" r="3" />
+      </svg>
+      <span>Kamera</span>
+    </button>
+    <button type="button" class="mobile-nav-btn" data-tab="eingabe" data-testid="nav-eingabe">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="3" width="7" height="7" rx="1" />
+        <rect x="14" y="3" width="7" height="7" rx="1" />
+        <rect x="3" y="14" width="7" height="7" rx="1" />
+        <rect x="14" y="14" width="7" height="7" rx="1" />
+      </svg>
+      <span>Eingabe</span>
+    </button>
+  </nav>
 
   <dialog id="setup-dialog" class="modal" aria-labelledby="setup-title">
     <form method="dialog" id="setup-form" class="modal-card">
@@ -235,6 +284,8 @@
     </form>
   </dialog>
 
-  <script src="/static/app.js"></script>
+  <script src="./scoring-engine.js"></script>
+  <script src="./vision-engine.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>
