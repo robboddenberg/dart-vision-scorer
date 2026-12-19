@@ -23,6 +23,23 @@
 
   const CALIBRATION_ANCHOR_ANGLES_DEG = Object.freeze([9.0, 99.0, 189.0, 279.0]);
 
+  // Vermessene Standard-Kalibrierung fuer die feste Board-Kamera (normiert 0..1, 3:4)
+  const DEFAULT_CAMERA_CALIBRATION_NORM = Object.freeze([
+    Object.freeze({ nx: 0.490661, ny: 0.143396 }), // P1: 20 / 1
+    Object.freeze({ nx: 0.834052, ny: 0.438275 }), // P2: 6 / 10
+    Object.freeze({ nx: 0.330460, ny: 0.794609 }), // P3: 3 / 19
+    Object.freeze({ nx: 0.189655, ny: 0.457682 }), // P4: 11 / 14
+  ]);
+
+  function defaultCameraCalibrationPoints(width, height) {
+    const w = width > 0 ? width : 1392;
+    const h = height > 0 ? height : 1855;
+    return DEFAULT_CAMERA_CALIBRATION_NORM.map((pt) => ({
+      x: Number((pt.nx * w).toFixed(1)),
+      y: Number((pt.ny * h).toFixed(1)),
+    }));
+  }
+
   function canonicalTargetPoints(boardSize = BOARD_SIZE, rOuterPx = R_OUTER_PX) {
     const cx = boardSize / 2.0;
     const cy = boardSize / 2.0;
@@ -504,6 +521,8 @@
     ROI_RADIUS_PX,
     WDF_RADII_MM,
     SEGMENT_ORDER,
+    DEFAULT_CAMERA_CALIBRATION_NORM,
+    defaultCameraCalibrationPoints,
     canonicalTargetPoints,
     pixelToPolar,
     angleToSegment,

@@ -34,6 +34,22 @@ CALIBRATION_ANCHOR_ANGLES_DEG: tuple[float, float, float, float] = (
     279.0,
 )
 
+# Vermessene Standard-Kalibrierung (normierte [0..1]-Koordinaten fuer feste Board-Kamera, 3:4)
+DEFAULT_CAMERA_CALIBRATION_NORM: tuple[tuple[float, float], ...] = (
+    (0.490661, 0.143396),  # P1: 20 / 1
+    (0.834052, 0.438275),  # P2: 6 / 10
+    (0.330460, 0.794609),  # P3: 3 / 19
+    (0.189655, 0.457682),  # P4: 11 / 14
+)
+
+
+def default_camera_source_points(width: float, height: float) -> list[tuple[float, float]]:
+    """Skaliert die vermessene Standard-Kalibrierung exakt auf beliebige Kamera-Aufloesungen."""
+    return [
+        (round(nx * width, 1), round(ny * height, 1))
+        for nx, ny in DEFAULT_CAMERA_CALIBRATION_NORM
+    ]
+
 
 def pixel_to_polar(
     x: float,

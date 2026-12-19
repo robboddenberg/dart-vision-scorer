@@ -48,6 +48,9 @@
   let prevDartLuma = null;
   let prevFrameLuma = null;
   let lastLutDims = { width: 0, height: 0 };
+  let lastAnalysisMs = 0;
+  let lastRenderedStatus = "";
+  const VISION_INTERVAL_MS = 160;
 
   const captureSm = new window.DartVision.BrowserCaptureStateMachine({
     settlingMs: 300,
@@ -87,6 +90,7 @@
     cameraOverlay: document.getElementById("camera-overlay-canvas"),
     loupeCanvas: document.getElementById("loupe-canvas"),
     cameraToggle: document.getElementById("btn-camera-toggle"),
+    applyPresetCalBtn: document.getElementById("btn-apply-preset-cal"),
     tapCalibrateBtn: document.getElementById("btn-tap-calibrate"),
     cameraHint: document.getElementById("camera-hint"),
     setupDialog: document.getElementById("setup-dialog"),
@@ -380,9 +384,12 @@
   }
 
   function updateStatusPill(stateValue, isCalibrated = null) {
-    const label = STATE_LABELS[stateValue] || stateValue;
-    els.statusPill.textContent = label;
-    els.statusPill.dataset.state = stateValue;
+    if (stateValue && stateValue !== lastRenderedStatus) {
+      lastRenderedStatus = stateValue;
+      const label = STATE_LABELS[stateValue] || stateValue;
+      els.statusPill.textContent = label;
+      els.statusPill.dataset.state = stateValue;
+    }
     if (isCalibrated !== null) {
       els.calibrationBadge.textContent = isCalibrated ? "Kalibriert" : "Unkalibriert";
     }
@@ -505,12 +512,31 @@
     const box = getVideoRenderBox();
     if (!box) return;
 
-    canvas.width = box.rect.width;
-    canvas.height = box.rect.height;
+    const targetW = Math.round(box.rect.width);
+    const targetH = Math.round(box.rect.height);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Falls 4 Punkte gesetzt sind, feines Verbindungsquadrat zur sofortigen Sichtkontrolle zeichnen
+    if (tapCalibrationPoints.length === 4) {
+      ctx.beginPath();
+      tapCalibrationPoints.forEach((pt, idx) => {
+        const cx = box.offsetX + (pt.x / box.vw) * box.renderW;
+        const cy = box.offsetY + (pt.y / box.vh) * box.renderH;
+        if (idx === 0) ctx.moveTo(cx, cy);
+        else ctx.lineTo(cx, cy);
+      });
+      ctx.closePath();
+      ctx.strokeStyle = "rgba(59, 130, 246, 0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
 
     tapCalibrationPoints.forEach((pt, idx) => {
       const cx = box.offsetX + (pt.x / box.vw) * box.renderW;
@@ -577,10 +603,16 @@
     }
   }
 
-  function processCameraLoop() {
+  function processCameraLoop(nowMs) {
     if (!cameraActive) return;
-    const video = els.cameraVideo;
+    cameraRafId = window.requestAnimationFrame(processCameraLoop);
 
+    // Waehrend der Kalibrierung oder innerhalb des Throttle-Fensters keine CPU-lastige Analyse
+    if (tapCalibrating || els.calDialog.open) return;
+    if (nowMs - lastAnalysisMs < VISION_INTERVAL_MS) return;
+    lastAnalysisMs = nowMs;
+
+    const video = els.cameraVideo;
     if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0 && warpLut) {
       if (lastLutDims.width !== video.videoWidth || lastLutDims.height !== video.videoHeight) {
         if (tapCalibrationPoints.length === 4) {
@@ -641,8 +673,6 @@
         }
       }
     }
-
-    cameraRafId = window.requestAnimationFrame(processCameraLoop);
   }
 
   async function toggleCamera() {
@@ -668,21 +698,24 @@
         audio: false,
         video: {
           facingMode: { ideal: "environment" },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
+          width: { ideal: 960 },
+          height: { ideal: 1280 },
         },
       });
       els.cameraVideo.srcObject = cameraStream;
       await els.cameraVideo.play();
       cameraActive = true;
+      lastAnalysisMs = 0;
       els.cameraToggle.textContent = "Kamera stoppen";
       await requestWakeLock();
 
       const savedPts = loadStandaloneCalibration();
       if (savedPts) {
         tapCalibrationPoints = savedPts;
-        applyBrowserCalibration(savedPts);
+      } else {
+        tapCalibrationPoints = defaultCanonicalPoints();
       }
+      applyBrowserCalibration(tapCalibrationPoints);
 
       cameraRafId = window.requestAnimationFrame(processCameraLoop);
     } catch (err) {
@@ -768,10 +801,9 @@
   }
 
   function defaultCanonicalPoints() {
-    return [9, 99, 189, 279].map((deg) => {
-      const [x, y] = polarToSvg(250, deg);
-      return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
-    });
+    const vw = els.cameraVideo.videoWidth || 1392;
+    const vh = els.cameraVideo.videoHeight || 1855;
+    return window.DartVision.defaultCameraCalibrationPoints(vw, vh);
   }
 
   function bindEvents() {
@@ -803,11 +835,33 @@
 
     els.cameraToggle.addEventListener("click", toggleCamera);
 
+    els.applyPresetCalBtn.addEventListener("click", async () => {
+      tapCalibrating = false;
+      els.loupeCanvas.classList.add("hidden");
+      tapCalibrationPoints = defaultCanonicalPoints();
+      applyBrowserCalibration(tapCalibrationPoints);
+      if (backendMode) {
+        try {
+          const res = await apiJson("./api/calibration", {
+            method: "PUT",
+            body: JSON.stringify({
+              if_revision: calibrationRevision,
+              source_points: tapCalibrationPoints,
+            }),
+          });
+          calibrationRevision = res.meta.revision;
+        } catch (err) {
+          els.feedback.textContent = err.message;
+        }
+      }
+      els.cameraHint.textContent = "Vermessene Standard-Kalibrierung aktiv (P1 20/1, P2 6/10, P3 3/19, P4 11/14).";
+    });
+
     els.tapCalibrateBtn.addEventListener("click", () => {
       tapCalibrating = true;
       tapCalibrationPoints = [];
       drawCalibrationOverlay();
-      els.cameraHint.textContent = "Punkt 1/4: Tippe genau auf die Drahtkreuzung 20 / 1 am äußeren Double-Ring.";
+      els.cameraHint.textContent = "Punkt 1/4: Ziehe das Fadenkreuz auf 20 / 1 am äußeren Double-Ring und lasse los.";
     });
 
     let pointerAiming = false;

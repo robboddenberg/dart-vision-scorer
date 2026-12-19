@@ -1,4 +1,4 @@
-const CACHE_NAME = "dart-vision-scorer-v4";
+const CACHE_NAME = "dart-vision-scorer-v5";
 const APP_SHELL = [
   "./",
   "./index.html",
