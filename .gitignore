@@ -1,0 +1,51 @@
+# Lokale Laufzeitdaten & Backups (strikt ausgeschlossen)
+data/
+*.bak.*
+*.tmp
+
+# Secrets & lokale Umgebung
+.env
+.env.*
+!.env.example
+secrets/
+credentials.json
+token.json
+
+# Agent-Artefakte & lokale Verifier-Reports
+.brain/
+reports/
+
+# Videos & Kamerabilder (niemals ins Public Repo)
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+*.jpg
+*.jpeg
+*.png
+*.bmp
+*.webp
+*.tiff
+
+# Python & Tooling
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

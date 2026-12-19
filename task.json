@@ -1,0 +1,45 @@
+{
+  "id": "DART-PHASE-1-CORE",
+  "goal": "Implementierung der deterministischen Kernmodule: Pydantic-v2-Verträge, App-Settings, WDF-Kalibrierung & Polar-Mapping, Capture-State-Machine + Dual-Referenz-Manager, 501/301 Double-Out-Engine + Checkout-Guide und atomarer JSON-Storage mit 409-Konfliktschutz.",
+  "editable_files": [
+    "backend/__init__.py",
+    "backend/config.py",
+    "backend/models.py",
+    "backend/calibration/__init__.py",
+    "backend/calibration/geometry.py",
+    "backend/calibration/homography.py",
+    "backend/capture/__init__.py",
+    "backend/capture/state_machine.py",
+    "backend/capture/reference_manager.py",
+    "backend/scoring/__init__.py",
+    "backend/scoring/engine.py",
+    "backend/scoring/checkouts.py",
+    "backend/scoring/checkouts.json",
+    "backend/storage.py"
+  ],
+  "protected_files": [
+    "tests/test_calibration.py",
+    "tests/test_scoring.py",
+    "tests/test_state_machine.py",
+    "tests/test_storage.py",
+    "docs/CONSTRAINTS.md"
+  ],
+  "acceptance_criteria": [
+    "Alle WDF-Radien ([0.0, 6.35], (6.35, 15.9], (15.9, 99.0], (99.0, 107.0], (107.0, 162.0], (162.0, 170.0] mm, Miss > 170.0 mm), R_OUTER = 250.0 px auf 600x600 px, ROI-Maske und alle 20 Segmente [start, end) inkl. 12-Uhr-Übergang sind exakt deterministisch getestet.",
+    "501 und 301 Double-Out, First-to-X/Best-of-X Legs (Best-of nur ungerade), wechselnder Anwurf, Bust (sofortiges Aufnahme-Ende), Replay-basiertes Undo/PATCH, 3-Dart-Average sowie dart-sensitive Checkouts (3/2/1 Darts ab 170 inkl. Bogey- und 1-/2-Dart-Nullregeln) laufen grün.",
+    "CaptureStateMachine (IDLE, MOTION_DETECTED, SETTLING, SCORING, AWAITING_CLEAR mit injizierbarem timestamp_ms), DualReferenceManager (empty_board_ref, prev_dart_ref), Bounce-Out- und Hand-Filter sind deterministisch getestet.",
+    "AtomicJsonStore speichert unter Prozess-Lock per tempfile + flush + os.fsync + os.replace mit Backup-Rotation (.bak.1..5), Erst-Save if_revision == 0 und RevisionConflictError (HTTP 409) bei veralteter if_revision.",
+    "Keine Veränderung an Dateien in protected_files, kein Test-Skip, keine gelöschten Assertions, kein Ellipsis (...) in Pydantic-v2-Feldern."
+  ],
+  "verify_cmd": [
+    "pytest",
+    "tests/test_calibration.py",
+    "tests/test_scoring.py",
+    "tests/test_state_machine.py",
+    "tests/test_storage.py",
+    "-v"
+  ],
+  "timeout_seconds": 60,
+  "max_attempts": 3,
+  "task_minutes": 20
+}
